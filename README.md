@@ -1,6 +1,6 @@
 # Private Messenger Backend
 
-A secure, privacy-first messaging backend written in Go. Built for a Flutter mobile client with end-to-end encryption, real-time WebSocket messaging, and Cloudflare R2 media storage.
+A secure, privacy-first messaging backend written in Go, designed for a Flutter mobile client with client-side end-to-end encryption, real-time WebSocket messaging, and Cloudflare R2 media storage.
 
 - [AGENT.md](AGENT.md) — full implementation specification
 - [docs/architecture.md](docs/architecture.md) — system design
@@ -26,7 +26,7 @@ A secure, privacy-first messaging backend written in Go. Built for a Flutter mob
 - **Messaging** — send, edit, delete, sync missed messages; idempotent delivery
 - **Conversations** — create direct, list, get, mute/archive (PATCH)
 - **Real-time** — WebSocket hub with presence, typing indicators, read receipts
-- **E2EE** — device key bundles, signed prekeys, one-time prekey replenishment
+- **E2EE infrastructure** — device key bundles, signed prekeys, one-time prekey claiming/replenishment; message encryption/decryption is performed client-side
 - **Media** — presigned R2 upload/download URLs, attachment confirmation
 - **Push** — FCM and APNS token registration/revocation
 - **Security** — rate limiting, security headers, audit log, user blocking
