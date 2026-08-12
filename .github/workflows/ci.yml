@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: privatemessenger_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Format check
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "Unformatted files:"
+            echo "$files"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Install migrate CLI
+        run: |
+          go install -tags 'postgres' \
+            github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+
+      - name: Apply migrations
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/privatemessenger_test?sslmode=disable
+        run: migrate -path ./migrations -database "$DATABASE_URL" up
+      - name: Unit tests
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/privatemessenger_test?sslmode=disable
+          REDIS_ADDR: localhost:6379
+          APP_ENV: test
+          LOG_LEVEL: warn
+          REGISTRATION_MODE: closed
+        run: go test ./internal/...
+
+      - name: Integration tests
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/privatemessenger_test?sslmode=disable
+          REDIS_ADDR: localhost:6379
+          APP_ENV: test
+          LOG_LEVEL: warn
+          REGISTRATION_MODE: closed
+        run: go test ./tests/...
+
+      - name: Race detection (unit + integration)
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/privatemessenger_test?sslmode=disable
+          REDIS_ADDR: localhost:6379
+          APP_ENV: test
+          LOG_LEVEL: warn
+          REGISTRATION_MODE: closed
+        run: go test -race ./...
+
+      - name: Build
+        run: |
+          go build ./cmd/api/...
+          go build ./cmd/worker/...

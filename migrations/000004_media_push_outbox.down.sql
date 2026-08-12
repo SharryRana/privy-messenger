@@ -1,0 +1,5 @@
+BEGIN;
+DROP TABLE IF EXISTS outbox_events;
+DROP TABLE IF EXISTS push_tokens;
+DROP TABLE IF EXISTS attachments;
+COMMIT;
