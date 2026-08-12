@@ -65,6 +65,7 @@ make docker-up && make migrate-up && go test ./... -v
 - [x] Block check before conversation creation (`internal/blocking/`)
 - [x] `ErrSelfConversation` guard
 - [x] Membership authorization on every endpoint
+- [x] `PATCH /api/v1/conversations/:conversation_id` — per-member mute/archive settings
 
 ---
 
@@ -85,17 +86,22 @@ make docker-up && make migrate-up && go test ./... -v
 - [x] `GET /api/v1/messages/:message_id`
 - [x] `message.delivered` → `receipt.delivered` fanout
 - [x] `message.read` (conversation cursor) → `receipt.read` fanout
+- [x] `message.edit` WebSocket event → updates ciphertext, fans out `message.edited`
+- [x] `message.delete` WebSocket event → tombstone, fans out `message.deleted`
+- [x] `sync.request` WebSocket event → cursor-based message replay on reconnect
 
 ---
 
 ## Phase 4 — Receipts and Realtime UX ✅ Complete
 
 - [x] Delivered receipt — idempotent (`ON CONFLICT DO NOTHING`)
-- [x] Read cursor — never moves backward (`UPDATE … WHERE last_read_message_id < $1`)
+- [x] Read cursor — never moves backward (compared by `server_received_at`, not UUID)
 - [x] Typing indicators — Redis TTL 8s, no PostgreSQL writes (`internal/typing/`)
 - [x] `typing.start` / `typing.stop` / `typing.started` / `typing.stopped`
 - [x] Presence tracking — Redis TTL 90s per device key (`internal/presence/`)
 - [x] `SetOnline` / `SetOffline` / `Heartbeat` / `IsOnline`
+- [x] `last_active_at` updated on every WebSocket heartbeat (pong → `Heartbeat()`)
+- [x] `SetOffline` called on WebSocket disconnect
 
 ---
 
@@ -112,16 +118,21 @@ make docker-up && make migrate-up && go test ./... -v
 
 ---
 
-## Phase 6 — Media ✅ Complete (storage adapter interface)
+## Phase 6 — Media ✅ Complete
 
 - [x] `migrations/000004_media_push_outbox.up.sql` — `attachments`, `push_tokens`, `outbox_events`
 - [x] Attachment lifecycle: `pending → uploaded → attached → expired → deleted`
 - [x] `client_upload_id` idempotency — `ON CONFLICT DO NOTHING`
-- [x] `StorageAdapter` interface for S3/MinIO (`internal/media/`)
+- [x] `StorageAdapter` interface (`internal/media/`)
+- [x] `S3StorageAdapter` — real Cloudflare R2 implementation via AWS SDK v2
+- [x] Path-style addressing enabled (required by R2 and MinIO)
+- [x] `NoopStorageAdapter` fallback with warning when S3 credentials absent
 - [x] `InitiateUpload` — creates record + presigned PUT URL
 - [x] `ConfirmUpload` — marks `uploaded` after client PUT
-- [x] `PresignDownload` — short-lived download URL
+- [x] `PresignDownload` — short-lived GET URL
+- [x] `Delete` — hard-deletes object from bucket
 - [x] Max file size: 100 MiB hard limit
+- [x] Tested against live Cloudflare R2 bucket (upload, presign, delete confirmed)
 
 ---
 
@@ -136,7 +147,7 @@ make docker-up && make migrate-up && go test ./... -v
 
 ---
 
-## Phase 8 — Hardening ✅ Complete (foundation)
+## Phase 8 — Hardening ✅ Complete
 
 - [x] Per-IP rate limiting (`RateLimitMiddleware`) — 20 req/s, burst 40
 - [x] Auth endpoints stricter rate limit — 5 req/s, burst 10
@@ -148,13 +159,20 @@ make docker-up && make migrate-up && go test ./... -v
 - [x] `go vet ./...` clean
 - [x] `gofmt` clean
 - [x] Race detector in CI (`go test -race ./...`)
-- [x] Integration tests — auth, conversations, messages, receipts (§83–86)
+- [x] Integration tests passing — auth, conversations, messages, receipts (20+ test cases)
+- [x] Session revocation broadcast — `Logout` / `LogoutAll` call `hub.RevokeUser()` → WebSocket connections closed immediately
+- [x] Message edit — `PUT /api/v1/conversations/:id/messages/:msg_id` → updates ciphertext, sets `edited_at`, fans out `message.edited`
+- [x] Message delete — `DELETE /api/v1/conversations/:id/messages/:msg_id` → soft-delete tombstone, fans out `message.deleted`
+- [x] Sync missed messages — `EventSyncReq` WebSocket event → cursor-based replay oldest-first
+- [x] `PATCH /api/v1/conversations/:id` — per-member mute (`muted_until`) and archive (`archived`) settings
+- [x] `onDisconnect` callback on WebSocket `readPump` for clean presence teardown
+- [x] `onHeartbeat` callback on pong for live presence updates
 
 **Still remaining for full production hardening:**
-- [ ] Load / backpressure tests (§175)
-- [ ] PostgreSQL backup/restore documented + tested (§100)
-- [ ] Full security review checklist (§99)
-- [ ] OpenAPI specification (§80)
+- [ ] Load / backpressure tests
+- [ ] PostgreSQL backup/restore documented + tested
+- [ ] Full security review checklist
+- [ ] OpenAPI specification
 - [ ] TLS + Nginx deployment docs
 
 ---
@@ -188,10 +206,13 @@ DELETE /api/v1/sessions/:session_id
 POST   /api/v1/conversations
 GET    /api/v1/conversations
 GET    /api/v1/conversations/:conversation_id
+PATCH  /api/v1/conversations/:conversation_id        # mute / archive
 
-POST   /api/v1/conversations/:conversation_id/messages  (REST send)
+POST   /api/v1/conversations/:conversation_id/messages
 GET    /api/v1/conversations/:conversation_id/messages
 GET    /api/v1/messages/:message_id
+PUT    /api/v1/conversations/:conversation_id/messages/:message_id
+DELETE /api/v1/conversations/:conversation_id/messages/:message_id
 
 PUT    /api/v1/crypto/devices/:device_id/bundle
 GET    /api/v1/crypto/devices/:device_id/bundle
@@ -217,14 +238,19 @@ DELETE /api/v1/notifications/token
 - [x] Race detector in CI
 - [x] Logs contain no sensitive plaintext (no token/password/message logging)
 - [x] Migrations tested from empty DB in CI
-- [x] Session/device revocation implemented
+- [x] Session/device revocation implemented + broadcast to open WebSocket connections
 - [x] E2EE boundary: server stores ciphertext only, private keys on device
 - [x] Monitoring/health available (`/health/live`, `/health/ready`, `/metrics`)
+- [x] Message edit and delete implemented (soft-delete tombstone)
+- [x] Sync-missed-messages endpoint (cursor-based replay on reconnect)
+- [x] Conversation mute/archive per-member settings
+- [x] S3/R2 storage tested against live Cloudflare R2
+- [x] All 20+ integration tests passing (incl. read-cursor regression)
 - [ ] WebSocket backpressure load test
 - [ ] PostgreSQL backup/restore tested
 - [ ] Redis failure behavior tested
 - [ ] TLS deployment documented
-- [ ] E2EE protocol vetted (§191) — awaiting Flutter protocol decision
+- [ ] E2EE protocol vetted — awaiting Flutter protocol decision
 - [ ] Attachment privacy reviewed (object names are UUIDs, presigned URLs)
 - [ ] Push payload privacy reviewed (no plaintext in FCM payload)
-- [ ] Dependency/security scan reviewed (`govulncheck ./...`)
+- [ ] Dependency/security scan (`govulncheck ./...`)
