@@ -1,38 +1,29 @@
-# Binaries
-bin/
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
+# Local secrets
+**/.env
+**/.env.local
+**/.env.*.local
 
-# Test binary
-*.test
+# Flutter and Dart generated files
+**/.dart_tool/
+**/build/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
 
-# Coverage output
-*.out
-coverage.html
+# Go build and test outputs
+**/bin/
+**/*.test
+**/coverage.out
+**/coverage.html
 
-# Environment — never commit real secrets
-.env
-.env.local
-.env.*.local
+# Local service data
+**/postgres_data/
+**/redis_data/
+**/minio_data/
 
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*.vim
-
-# Go workspace
-go.work.sum
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Docker volumes (if bind-mounted locally)
-postgres_data/
-redis_data/
-minio_data/
+# IDE and operating system files
+**/.idea/
+**/.vscode/
+**/*.swp
+**/*.swo
+**/.DS_Store
+**/Thumbs.db
